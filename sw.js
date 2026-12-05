@@ -1,7 +1,7 @@
 // アプリ本体だけをキャッシュし、電波が弱くても画面が開けるようにする。
 // 地図タイルや検索結果は常にネットワークから取る。
 // 給油所データ（data/fuel/）は一度読んだ地域だけ保存され、電波がなくても表示できる。
-const CACHE = 'bike-map-v3';
+const CACHE = 'bike-map-v4';
 const APP_FILES = [
   './',
   './index.html',
@@ -38,9 +38,10 @@ self.addEventListener('fetch', (event) => {
   const isAppFile = url.origin === self.location.origin || url.hostname === 'unpkg.com';
   if (!isAppFile) return;
 
-  // ネットワーク優先、失敗したらキャッシュ（更新がすぐ反映されるように）
+  // ネットワーク優先、失敗したらキャッシュ（更新がすぐ反映されるように）。
+  // GitHub Pages はファイルを10分間ブラウザに保存させるので、毎回サーバーに新しい版があるか確かめる
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));
