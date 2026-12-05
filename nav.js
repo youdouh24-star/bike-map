@@ -91,17 +91,94 @@ function distancePhrase(m, remain) {
   return remain < 120 ? `まもなく、${m.text}` : `${spokenDistance(remain)}、${m.text}`;
 }
 
+/* ---------- 声の選び方 ----------
+ * スマホに入っている日本語の声から、なるべく人間らしい高音質な声を選ぶ。
+ * 利用者が「声を選ぶ」で決めた声があれば、それを使う。 */
+
+const VOICE_KEY = 'bikemap-voice';
+
+// 声の自然さの目安（名前から判断）。大きいほど優先
+function voiceScore(v) {
+  const n = v.name;
+  let score = 0;
+  if (/premium|プレミアム/i.test(n)) score += 60; // iPhone のいちばん自然な声
+  if (/enhanced|拡張/i.test(n)) score += 50; // iPhone の高音質な声
+  if (/natural|neural|online/i.test(n)) score += 55; // Edge・Windows の自然な声
+  if (/google/i.test(n)) score += 40; // Android・Chrome の声
+  if (/siri/i.test(n)) score += 45;
+  if (!v.localService) score += 5; // ネット経由の声は高音質なことが多い
+  if (/compact/i.test(n)) score -= 20; // 容量を抑えた低音質の声
+  return score;
+}
+
+function japaneseVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  return speechSynthesis.getVoices()
+    .filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith('ja'))
+    .sort((a, b) => voiceScore(b) - voiceScore(a));
+}
+
+function currentVoice() {
+  const voices = japaneseVoices();
+  const saved = localStorage.getItem(VOICE_KEY);
+  return voices.find((v) => v.voiceURI === saved) || voices[0] || null;
+}
+
 // queue: true なら、しゃべっている途中の言葉を止めずに後ろに続ける
-function speak(text, { queue = false } = {}) {
+function speak(text, { queue = false, force = false } = {}) {
   nav.lastSpoken = text;
-  if (nav.muted || !('speechSynthesis' in window)) return;
+  if ((nav.muted && !force) || !('speechSynthesis' in window)) return;
   if (!queue) speechSynthesis.cancel(); // 前の案内が残っていたら止めて、最新の案内を優先する
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'ja-JP';
-  u.rate = 1.05;
-  const voice = speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-').startsWith('ja'));
+  const voice = currentVoice();
   if (voice) u.voice = voice;
+  // 標準の声は少し速く聞こえるので、ゆっくりめ。高音質な声はそのままの速さ
+  u.rate = voice && voiceScore(voice) >= 40 ? 1.0 : 0.95;
+  u.pitch = 1.0;
   speechSynthesis.speak(u);
+}
+
+/* ---------- 声を選ぶ画面 ---------- */
+
+const SAMPLE_TEXT = '300メートル先、初台を左方向です。その先、山手通りです';
+
+function voiceLabel(v) {
+  const s = voiceScore(v);
+  if (s >= 40) return '高音質';
+  return '標準';
+}
+
+function renderVoiceList() {
+  const voices = japaneseVoices();
+  const current = currentVoice();
+  const list = $('voiceList');
+  if (!voices.length) {
+    list.innerHTML = '<li class="voice-empty">この端末には日本語の声が見つかりませんでした</li>';
+  } else {
+    list.innerHTML = voices.map((v, i) => `
+      <li>
+        <button class="voice-item${current && v.voiceURI === current.voiceURI ? ' selected' : ''}" data-i="${i}">
+          <span class="voice-name">${escapeHtml(v.name.replace(/ - Japanese \(Japan\)| \(日本語（日本）\)/, ''))}</span>
+          <span class="voice-tag ${voiceScore(v) >= 40 ? 'good' : ''}">${voiceLabel(v)}</span>
+        </button>
+      </li>`).join('');
+    list.querySelectorAll('.voice-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        const v = voices[Number(el.dataset.i)];
+        localStorage.setItem(VOICE_KEY, v.voiceURI);
+        renderVoiceList();
+        speak(SAMPLE_TEXT, { force: true }); // 選んだ声で試しに読み上げる
+      });
+    });
+  }
+  // 高音質の声がないときは、追加のしかたを出す
+  $('voiceHint').classList.toggle('hidden', voices.some((v) => voiceScore(v) >= 40));
+}
+
+function openVoiceSheet() {
+  renderVoiceList();
+  $('voiceSheet').classList.remove('hidden');
 }
 
 /* ---------- ルート上の位置 ---------- */
@@ -303,5 +380,15 @@ navHooks.onRoute = onNavRoute;
 navHooks.onRouteError = () => { nav.rerouting = false; };
 navHooks.stop = stopNav;
 
-// 声の一覧は後から読み込まれることがあるので、先に一度呼んでおく
-if ('speechSynthesis' in window) speechSynthesis.getVoices();
+$('voiceBtn').addEventListener('click', openVoiceSheet);
+$('voiceSheetClose').addEventListener('click', () => $('voiceSheet').classList.add('hidden'));
+$('voiceSheet').addEventListener('click', (e) => { if (e.target.id === 'voiceSheet') $('voiceSheet').classList.add('hidden'); });
+$('voiceTestBtn').addEventListener('click', () => speak(SAMPLE_TEXT, { force: true }));
+
+// 声の一覧は後から読み込まれることがあるので、届いたら一覧を作り直す
+if ('speechSynthesis' in window) {
+  speechSynthesis.getVoices();
+  speechSynthesis.addEventListener?.('voiceschanged', () => {
+    if (!$('voiceSheet').classList.contains('hidden')) renderVoiceList();
+  });
+}

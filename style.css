@@ -454,3 +454,59 @@ body[data-theme="night"] .icon-moon { display: none; }
   .leaflet-bottom.leaflet-left { bottom: 8px; }
 }
 .summary-row .btn { height: 52px; }
+
+/* ---------- 下から出る設定パネル（声を選ぶ） ---------- */
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 85dvh;
+  overflow-y: auto;
+  background: var(--panel);
+  border-radius: 20px 20px 0 0;
+  padding: 14px 14px calc(14px + var(--safe-bottom));
+  user-select: text;
+}
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet-head h2 { margin: 0; font-size: 20px; }
+.sheet-note { margin: 6px 0 10px; color: var(--muted); font-size: 14px; }
+.sheet > .btn { width: 100%; margin-top: 10px; }
+.voice-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.voice-item {
+  width: 100%;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 2px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.voice-item.selected { border-color: var(--accent); }
+.voice-tag { flex: none; font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #2a313b; color: var(--muted); }
+.voice-tag.good { background: #103d2a; color: #4ade80; }
+.voice-empty { color: var(--muted); padding: 10px 0; }
+.voice-hint {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #1d2733;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.voice-hint p { margin: 6px 0 0; color: #c9d3df; }

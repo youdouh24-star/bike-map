@@ -46,8 +46,9 @@
       <div class="summary-row">
         <button id="navStartBtn" class="btn primary nav-start">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
-          音声案内を開始
+          案内開始
         </button>
+        <button id="voiceBtn" class="btn small" aria-label="案内の声を選ぶ">声</button>
         <button id="editRouteBtn" class="btn small">変更</button>
         <button id="closeRouteBtn" class="btn small" aria-label="ルートを消す">✕</button>
       </div>
@@ -72,6 +73,25 @@
       <button id="navEndBtn" class="btn small nav-end">終了</button>
     </div>
   </section>
+
+  <!-- 案内の声を選ぶ -->
+  <div id="voiceSheet" class="sheet-backdrop hidden">
+    <section class="sheet" role="dialog" aria-label="案内の声を選ぶ">
+      <div class="sheet-head">
+        <h2>案内の声</h2>
+        <button id="voiceSheetClose" class="btn small" aria-label="閉じる">✕</button>
+      </div>
+      <p class="sheet-note">タップすると、その声で試しに読み上げます。</p>
+      <ul id="voiceList" class="voice-list"></ul>
+      <button id="voiceTestBtn" class="btn">今の声で試す</button>
+      <div id="voiceHint" class="voice-hint hidden">
+        <b>もっと自然な声を追加できます（無料）</b>
+        <p><b>iPhone</b>：設定 → アクセシビリティ → 読み上げコンテンツ → 声 → 日本語 → 「O-ren（プレミアム）」や「Kyoko（拡張）」をダウンロード</p>
+        <p><b>Android</b>：設定 → システム → 言語と入力 → 音声出力（テキスト読み上げ）→ 「Google 音声サービス」の設定から日本語の音声データをインストール</p>
+        <p>追加したあと、このアプリを開き直してください。</p>
+      </div>
+    </section>
+  </div>
 
   <!-- 通知 -->
   <div id="toast" class="toast hidden" role="status"></div>
