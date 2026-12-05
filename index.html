@@ -43,10 +43,33 @@
     <!-- 検索後：地図を広く見せるための小さなまとめ表示 -->
     <div class="route-summary">
       <div id="routeInfo" class="route-info"></div>
-      <div class="summary-actions">
+      <div class="summary-row">
+        <button id="navStartBtn" class="btn primary nav-start">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+          音声案内を開始
+        </button>
         <button id="editRouteBtn" class="btn small">変更</button>
         <button id="closeRouteBtn" class="btn small" aria-label="ルートを消す">✕</button>
       </div>
+    </div>
+  </section>
+
+  <!-- 案内中：次に曲がる場所 -->
+  <section id="navBanner" class="nav-banner hidden" aria-live="polite" aria-label="音声案内">
+    <div class="nav-top">
+      <div id="navArrow" class="nav-arrow" aria-hidden="true"></div>
+      <div class="nav-main">
+        <div id="navDist" class="nav-dist"></div>
+        <div id="navText" class="nav-text"></div>
+      </div>
+    </div>
+    <div class="nav-bottom">
+      <div id="navRemain" class="nav-remain"></div>
+      <button id="navMuteBtn" class="btn small nav-mute" aria-label="音声をオフにする">
+        <svg class="icon-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg class="icon-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9l6 6M22 9l-6 6" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button id="navEndBtn" class="btn small nav-end">終了</button>
     </div>
   </section>
 
@@ -85,5 +108,6 @@
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
   <script src="app.js"></script>
+  <script src="nav.js"></script>
 </body>
 </html>

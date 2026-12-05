@@ -28,9 +28,14 @@ const state = {
   activeInput: null,
   fuelVisible: false,
   theme: 'day',
+  routes: [], // 候補ルート（最大3本）
+  routeIndex: 0, // 選んでいるルート
   appliedStyle: 'day', // 地図に今読み込まれているスタイル
   lastRoute: null,
 };
+
+// 音声案内（nav.js）とのつなぎ目。nav.js が中身を入れる
+const navHooks = {};
 
 /* ---------------- 地図 ---------------- */
 
@@ -43,42 +48,37 @@ const map = L.map('map', { zoomControl: false, zoomSnap: 0.25 })
 if (!isTouch) L.control.zoom({ position: 'bottomleft' }).addTo(map);
 
 /* ---------------- 地図の見た目（昼／夜） ----------------
- * 走行中に見やすいよう、色の少ないシンプルな地図（OpenFreeMap）を使い、
- * さらに建物・歩道・空港などの細かい情報を消す。
- * 地図は白黒寄り、ルート線だけを強い色で太く描いて、道筋が一目で分かるようにする。 */
+ * 地図としても使えるよう、建物・公園・駅・お店などの情報は残す（OpenFreeMap）。
+ * そのうえで、自分が走るルートだけは太い線と縁取りで、ひと目で分かるようにする。
+ *  - ルートの一般道の区間：昼は濃い青、夜は黄色
+ *  - ルートの高速道路の区間：緑 */
 const THEMES = {
   day: {
-    style: 'https://tiles.openfreemap.org/styles/positron',
-    // 淡いグレーの地図に、濃い青の太線＋白フチ＋黒い外フチ
-    route: { outer: '#0b1a33', casing: '#ffffff', main: '#0057ff' },
+    style: 'https://tiles.openfreemap.org/styles/liberty',
+    route: { outer: '#0b1a33', casing: '#ffffff', main: '#1747d6', highway: '#0a9a48' },
+    alt: '#7d8590', // 選んでいない候補ルート
   },
   night: {
     style: 'https://tiles.openfreemap.org/styles/dark',
-    // 黒い地図に、明るい黄色の太線＋黒フチ
-    route: { outer: '#000000', casing: '#000000', main: '#ffd60a' },
+    route: { outer: '#000000', casing: '#000000', main: '#ffd60a', highway: '#2fe07f' },
+    alt: '#6b7078',
   },
 };
 
-// 走行中には要らない情報（建物・歩道・空港・桟橋・一方通行の矢印・地名以外の細かい文字）
-const HIDDEN_LAYERS = /building|path|aeroway|pier|oneway|landcover|landuse|poi|housenumber|railway_service|railway_minor|boundary_3/;
+// 地図として使う分には要らない、細かすぎる情報（番地の数字）だけ消す
+const HIDDEN_LAYERS = /housenumber/;
 
 // 夜の地図の道路色。元のままだと黒に沈むので、道の格に応じて明るさを付ける
 const NIGHT_ROAD_COLORS = [
   [/motorway.*casing|major.*casing/, '#000000'],
   [/motorway/, '#8a8a8a'],
-  [/major/, '#555555'],
-  [/minor/, '#262626'],
+  [/major/, '#5e5e5e'],
+  [/minor/, '#333333'],
 ];
-
-// 高速道路の色。ルート線（昼は青・夜は黄色）より目立たず、灰色の道路とははっきり区別できる緑
-const MOTORWAY_COLORS = {
-  day: { main: '#3aa57a', casing: '#1f6e50' },
-  night: { main: '#2b8a62', casing: '#000000' },
-};
 
 function simplifyStyle(gl, theme) {
   gl.getStyle().layers.forEach((layer) => {
-    // 地名は日本語だけにして文字を減らす（英語との2段表示をやめる）
+    // 地名は日本語で出す（英語との2段表示をやめる）
     if (layer.type === 'symbol' && layer.layout?.['text-field']) {
       gl.setLayoutProperty(layer.id, 'text-field', ['coalesce', ['get', 'name:ja'], ['get', 'name']]);
     }
@@ -89,11 +89,6 @@ function simplifyStyle(gl, theme) {
     if (theme === 'night' && layer.type === 'line' && /^highway_/.test(layer.id)) {
       const hit = NIGHT_ROAD_COLORS.find(([re]) => re.test(layer.id));
       if (hit) gl.setPaintProperty(layer.id, 'line-color', hit[1]);
-    }
-    // 高速道路は緑系で色分けする（日本の道路地図でなじみのある色）
-    if (layer.type === 'line' && /motorway/.test(layer.id)) {
-      const c = MOTORWAY_COLORS[theme];
-      gl.setPaintProperty(layer.id, 'line-color', /casing/.test(layer.id) ? c.casing : c.main);
     }
   });
 }
@@ -272,6 +267,7 @@ function updateMyPosition(pos) {
 
   if (firstFix) map.setView(latlng, 15);
   else if (state.following) map.panTo(latlng);
+  navHooks.onPosition?.(latlng, pos.coords);
 }
 
 function startWatchingPosition() {
@@ -470,17 +466,45 @@ function decodePolyline(str, precision = 6) {
   return coords;
 }
 
-async function fetchRoute(from, to, avoid) {
-  const motorcycle = {};
-  // 0 = できるだけ使わない、1 = 積極的に使う
-  if (avoid.motorway) motorcycle.use_highways = 0;
-  if (avoid.toll) motorcycle.use_tolls = 0;
+// 高速料金の目安（二輪＝軽自動車等）。
+// 正確な料金を無料で調べる仕組みがないため、NEXCO の普通区間の料金の決め方
+// （150円＋24.6円/km、軽自動車等は8割、消費税10%）で、有料区間ごとに計算する。
+function estimateToll(km) {
+  return Math.round(((150 + 24.6 * km) * 0.8 * 1.1) / 10) * 10;
+}
+
+// ルート検索の結果（trip）を、アプリで使う形にする
+function parseTrip(trip) {
+  const maneuvers = trip.legs[0].maneuvers || [];
+  // 高速道路・有料道路の区間（緑で描く）と、有料区間ごとの距離
+  const segments = maneuvers.map((m) => ({ from: m.begin_shape_index, to: m.end_shape_index, highway: !!(m.highway || m.toll) }));
+  const tollSections = [];
+  let current = 0;
+  maneuvers.forEach((m) => {
+    if (m.toll) current += m.length;
+    else if (current) { tollSections.push(current); current = 0; }
+  });
+  if (current) tollSections.push(current);
+  return {
+    distance: trip.summary.length * 1000,
+    duration: trip.summary.time,
+    hasHighway: trip.summary.has_highway,
+    hasToll: trip.summary.has_toll,
+    latlngs: decodePolyline(trip.legs[0].shape),
+    maneuvers,
+    segments,
+    toll: tollSections.reduce((sum, km) => sum + estimateToll(km), 0),
+  };
+}
+
+async function requestRoute(from, to, motorcycle, alternates) {
   const body = {
     locations: [{ lat: from.lat, lon: from.lng }, { lat: to.lat, lon: to.lng }],
     costing: 'motorcycle',
     costing_options: { motorcycle },
     units: 'kilometers',
-    directions_type: 'none',
+    language: 'ja-JP', // 曲がる場所の案内（音声案内で使う）も日本語でもらう
+    alternates,
   };
   const res = await fetch(`${CONFIG.valhallaUrl}/route?json=${encodeURIComponent(JSON.stringify(body))}`);
   const data = await res.json().catch(() => ({}));
@@ -489,21 +513,46 @@ async function fetchRoute(from, to, avoid) {
     if (data.error_code === 442 || data.error_code === 171) throw new Error('この2地点を結ぶルートが見つかりませんでした');
     throw new Error(`ルート検索に失敗しました (${data.error || res.status})`);
   }
-  const { trip } = data;
-  return {
-    distance: trip.summary.length * 1000,
-    duration: trip.summary.time,
-    hasHighway: trip.summary.has_highway,
-    hasToll: trip.summary.has_toll,
-    latlngs: trip.legs.flatMap((leg) => decodePolyline(leg.shape)),
+  return [data.trip, ...(data.alternates || []).map((a) => a.trip)].map(parseTrip);
+}
+
+// ほぼ同じルートかどうか（距離も時間も3%以内）
+const isSimilarRoute = (a, b) => Math.abs(a.distance - b.distance) / b.distance < 0.03
+  && Math.abs(a.duration - b.duration) / b.duration < 0.03;
+
+// 候補ルートを最大3本：最速・別ルート・一般道のみ
+// single: true のときは1本だけ（案内中の再検索）
+async function fetchRoutes(from, to, avoid, { single = false } = {}) {
+  const motorcycle = {};
+  // 0 = できるだけ使わない、1 = 積極的に使う
+  if (avoid.motorway) motorcycle.use_highways = 0;
+  if (avoid.toll) motorcycle.use_tolls = 0;
+  if (single) return (await requestRoute(from, to, motorcycle, 0)).slice(0, 1);
+
+  const wantLocal = !avoid.motorway || !avoid.toll; // 回避条件がなければ「一般道のみ」も別に探す
+  const [main, local] = await Promise.all([
+    requestRoute(from, to, motorcycle, 2),
+    wantLocal ? requestRoute(from, to, { use_highways: 0, use_tolls: 0 }, 0).catch(() => []) : Promise.resolve([]),
+  ]);
+  const picked = [];
+  const add = (r, label) => {
+    if (r && picked.length < 3 && !picked.some((p) => isSimilarRoute(p, r))) picked.push({ ...r, label });
   };
+  add(main[0], 'おすすめ');
+  add(main[1], '別ルート');
+  if (local[0] && !local[0].hasToll) add(local[0], '一般道のみ');
+  main.slice(2).forEach((r) => add(r, '別ルート'));
+  if (picked.length < 3) add(main[1], '別ルート');
+  return picked;
 }
 
 let routeRequestId = 0;
 
-async function searchRoute() {
+// opts.from … 出発地を指定（案内中にルートを外れたとき、現在地から探し直す）
+// opts.navigating … 案内中の再検索（画面の表示はそのまま、案内だけ新しいルートに切り替える）
+async function searchRoute(opts = {}) {
   hideSuggestions();
-  const from = state.from?.latlng || state.myLatLng;
+  const from = opts.from || state.from?.latlng || state.myLatLng;
   const to = state.to?.latlng;
 
   if (!to) {
@@ -525,16 +574,19 @@ async function searchRoute() {
   btn.textContent = '検索中…';
 
   try {
-    const route = await fetchRoute(from, to, avoid);
+    const routes = await fetchRoutes(from, to, avoid, { single: !!opts.navigating });
     if (myId !== routeRequestId) return; // 古い結果は捨てる
     // 「避ける」は “できるだけ” なので、避けきれなかったときは知らせる
-    const notes = [];
-    if (avoid.motorway && route.hasHighway) notes.push('高速道路');
-    if (avoid.toll && route.hasToll) notes.push('有料道路');
-    const note = notes.length ? `※ ${notes.join('・')}を一部通ります（避けられない区間があります）` : '';
-    drawRoute(route, note);
+    routes.forEach((r) => {
+      const notes = [];
+      if (avoid.motorway && r.hasHighway) notes.push('高速道路');
+      if (avoid.toll && r.hasToll) notes.push('有料道路');
+      r.note = notes.length ? `${notes.join('・')}を一部通ります` : '';
+    });
+    drawRoutes(routes, opts);
   } catch (e) {
     if (myId === routeRequestId) toast(e.message, 4000);
+    if (opts.navigating) navHooks.onRouteError?.(e);
   } finally {
     if (myId === routeRequestId) {
       btn.disabled = false;
@@ -543,14 +595,37 @@ async function searchRoute() {
   }
 }
 
-// 3重線（外フチ・内フチ・本線）で、どんな背景でも道筋がはっきり見えるようにする
-function paintRouteLine(latlngs) {
+// ルートを描く。選んだルートは3重線（外フチ・内フチ・本線）で、高速区間だけ緑にする。
+// 選んでいない候補は細い灰色の線で、タップするとそのルートに切り替わる。
+function paintRoutes() {
   routeLayer.clearLayers();
-  const c = THEMES[state.theme].route;
-  const opts = { lineJoin: 'round', lineCap: 'round', interactive: false };
-  L.polyline(latlngs, { ...opts, color: c.outer, weight: 18, opacity: 0.35 }).addTo(routeLayer);
-  L.polyline(latlngs, { ...opts, color: c.casing, weight: 14, opacity: 1 }).addTo(routeLayer);
-  return L.polyline(latlngs, { ...opts, color: c.main, weight: 9, opacity: 1 }).addTo(routeLayer);
+  const t = THEMES[state.theme];
+  const c = t.route;
+  const opts = { lineJoin: 'round', lineCap: 'round' };
+  state.routes.forEach((r, i) => {
+    if (i === state.routeIndex) return;
+    L.polyline(r.latlngs, { ...opts, color: c.outer, weight: 10, opacity: 0.25, interactive: false }).addTo(routeLayer);
+    L.polyline(r.latlngs, { ...opts, color: t.alt, weight: 6, opacity: 0.9 })
+      .on('click', () => selectRoute(i))
+      .addTo(routeLayer);
+  });
+  const r = state.routes[state.routeIndex];
+  if (!r) return null;
+  L.polyline(r.latlngs, { ...opts, color: c.outer, weight: 18, opacity: 0.35, interactive: false }).addTo(routeLayer);
+  const line = L.polyline(r.latlngs, { ...opts, color: c.casing, weight: 14, opacity: 1, interactive: false }).addTo(routeLayer);
+  // 一般道の区間と高速の区間を、つながった区間ごとにまとめて描く
+  let start = 0;
+  for (let i = 1; i <= r.segments.length; i++) {
+    const seg = r.segments[i];
+    const prev = r.segments[i - 1];
+    if (seg && seg.highway === prev.highway) continue;
+    const from = r.segments[start].from;
+    const to = prev.to;
+    L.polyline(r.latlngs.slice(from, to + 1), { ...opts, color: prev.highway ? c.highway : c.main, weight: 9, opacity: 1, interactive: false })
+      .addTo(routeLayer);
+    start = i;
+  }
+  return line;
 }
 
 function applyTheme(theme) {
@@ -563,31 +638,61 @@ function applyTheme(theme) {
   $('themeBtn').setAttribute('aria-label', theme === 'day' ? '夜の表示にする' : '昼の表示にする');
   $('themeBtn').title = $('themeBtn').getAttribute('aria-label');
   localStorage.setItem('bikemap-theme', theme);
-  if (state.lastRoute) paintRouteLine(state.lastRoute.latlngs);
+  if (state.routes.length) paintRoutes();
 }
 
 $('themeBtn').addEventListener('click', () => applyTheme(state.theme === 'day' ? 'night' : 'day'));
 
-function drawRoute(route, note) {
-  state.lastRoute = route;
-  const line = paintRouteLine(route.latlngs);
+// 候補ルートのカード（料金・距離・時間）
+function renderRouteChoices() {
+  $('routeInfo').innerHTML = state.routes.map((r, i) => `
+    <button class="route-choice${i === state.routeIndex ? ' selected' : ''}" data-index="${i}">
+      <span class="choice-label">${escapeHtml(r.label)}</span>
+      <span class="choice-time">${formatDuration(r.duration).replace(/ /g, '')}</span>
+      <span class="choice-meta">${formatDistance(r.distance)}</span>
+      <span class="choice-toll ${r.hasToll ? 'paid' : 'free'}">${r.hasToll ? `高速 約${r.toll.toLocaleString()}円` : '無料'}</span>
+      ${r.note ? `<span class="choice-note">${escapeHtml(r.note)}</span>` : ''}
+    </button>`).join('');
+  $('routeInfo').querySelectorAll('.route-choice').forEach((el) => {
+    el.addEventListener('click', () => selectRoute(Number(el.dataset.index)));
+  });
+}
 
-  $('routeInfo').innerHTML = `
-    <div><span class="label">距離</span><span class="big">${formatDistance(route.distance)}</span></div>
-    <div><span class="label">時間（目安）</span><span class="big">${formatDuration(route.duration)}</span></div>
-    ${note ? `<div class="note">${escapeHtml(note)}</div>` : ''}`;
+function selectRoute(index) {
+  if (!state.routes[index]) return;
+  state.routeIndex = index;
+  state.lastRoute = state.routes[index];
+  paintRoutes();
+  renderRouteChoices();
+  if (state.fuelVisible) loadFuelStations({ announce: true });
+}
+
+function drawRoutes(routes, opts = {}) {
+  state.routes = routes;
+  state.routeIndex = 0;
+  state.lastRoute = routes[0];
+  paintRoutes();
+  renderRouteChoices();
+
+  if (opts.navigating) {
+    // 案内中の再検索：地図の位置や追従はそのままにして、案内だけ切り替える
+    navHooks.onRoute?.(state.lastRoute);
+    if (state.fuelVisible) loadFuelStations();
+    return;
+  }
 
   // 入力欄をたたんで地図を広く見せる。キーボードも閉じる
   document.activeElement?.blur();
   setPanelCompact(true);
   requestAnimationFrame(() => {
-    // パネルやボタンに隠れない範囲にルート全体を収める（縦向き：下にバー／横向き：右にバー）
+    // パネルやボタンに隠れない範囲に、候補ルート全部を収める（縦向き：下にバー／横向き：右にバー）
     const top = $('routePanel').getBoundingClientRect().bottom + 40;
     const bar = $('bottomBar').getBoundingClientRect();
     const barAtBottom = bar.top > window.innerHeight / 2;
     const bottom = barAtBottom ? window.innerHeight - bar.top + 16 : 24;
     const right = (barAtBottom ? 0 : window.innerWidth - bar.left) + 84;
-    map.fitBounds(line.getBounds(), { paddingTopLeft: [40, top], paddingBottomRight: [right, bottom] });
+    const bounds = L.latLngBounds(routes.flatMap((r) => r.latlngs));
+    map.fitBounds(bounds, { paddingTopLeft: [40, top], paddingBottomRight: [right, bottom] });
   });
   setFollowing(false);
   if (state.fuelVisible) loadFuelStations({ announce: true });
@@ -598,8 +703,11 @@ function setPanelCompact(compact) {
 }
 
 function clearRoute() {
+  navHooks.stop?.();
   routeLayer.clearLayers();
   state.lastRoute = null;
+  state.routes = [];
+  state.routeIndex = 0;
   if (fromMarker) map.removeLayer(fromMarker);
   if (toMarker) map.removeLayer(toMarker);
   fromMarker = toMarker = null;
@@ -612,7 +720,7 @@ function clearRoute() {
   if (state.fuelVisible) loadFuelStations();
 }
 
-$('searchRouteBtn').addEventListener('click', searchRoute);
+$('searchRouteBtn').addEventListener('click', () => searchRoute());
 $('clearRouteBtn').addEventListener('click', clearRoute);
 $('editRouteBtn').addEventListener('click', () => setPanelCompact(false));
 $('closeRouteBtn').addEventListener('click', () => { clearRoute(); openRoutePanel(false); });
