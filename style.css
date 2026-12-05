@@ -510,3 +510,13 @@ body[data-theme="night"] .icon-moon { display: none; }
   line-height: 1.6;
 }
 .voice-hint p { margin: 6px 0 0; color: #c9d3df; }
+.help-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 10px;
+  background: #1d2733;
+  color: #93c5fd;
+  text-decoration: none;
+}

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <title>案内の声を変える方法｜バイクマップ</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --bg: #111418;
+      --panel: #1a1f26;
+      --panel-2: #222933;
+      --line: #2c333d;
+      --text: #f4f6f8;
+      --muted: #a3adba;
+      --accent: #ff7a1a;
+      --good: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); }
+    body {
+      font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      font-size: 17px;
+      line-height: 1.7;
+      padding: calc(12px + env(safe-area-inset-top, 0px)) 16px calc(32px + env(safe-area-inset-bottom, 0px));
+    }
+    main { max-width: 620px; margin: 0 auto; }
+    .back {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 48px;
+      padding: 0 16px;
+      border-radius: 12px;
+      background: var(--panel-2);
+      color: var(--text);
+      font-weight: 700;
+      text-decoration: none;
+    }
+    h1 { font-size: 26px; line-height: 1.35; margin: 20px 0 6px; }
+    .lead { color: var(--muted); margin: 0 0 20px; }
+    h2 {
+      font-size: 20px;
+      margin: 28px 0 10px;
+      padding-left: 10px;
+      border-left: 5px solid var(--accent);
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin: 10px 0;
+    }
+    ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+    ol.steps > li {
+      counter-increment: step;
+      position: relative;
+      padding: 10px 0 10px 46px;
+      border-bottom: 1px solid var(--line);
+    }
+    ol.steps > li:last-child { border-bottom: none; }
+    ol.steps > li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 10px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #111;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+    }
+    .path {
+      display: inline;
+      background: var(--panel-2);
+      border-radius: 6px;
+      padding: 1px 6px;
+      font-weight: 700;
+    }
+    .voice-names { margin: 6px 0 0; padding-left: 1.2em; }
+    .voice-names li { margin: 2px 0; }
+    .best { color: var(--good); font-weight: 700; }
+    .note { color: var(--muted); font-size: 15px; margin: 8px 0 0; }
+    .tip {
+      background: #1d2733;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin: 10px 0;
+      font-size: 15px;
+    }
+    .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+    .toc a {
+      flex: 1 1 140px;
+      min-height: 52px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      background: var(--panel-2);
+      border: 2px solid var(--line);
+      color: var(--text);
+      font-weight: 800;
+      text-decoration: none;
+    }
+    dl { margin: 0; }
+    dt { font-weight: 800; margin-top: 12px; }
+    dt:first-child { margin-top: 0; }
+    dd { margin: 4px 0 0; color: #c9d3df; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="./">← 地図に戻る</a>
+
+    <h1>案内の声を変える方法</h1>
+    <p class="lead">
+      バイクマップの音声案内は、スマホに入っている「読み上げの声」を使います。
+      スマホに<b>自然な声（無料）</b>を追加して、アプリで選ぶと、ぐっと人間らしい声になります。
+    </p>
+
+    <nav class="toc" aria-label="目次">
+      <a href="#iphone">iPhone の方</a>
+      <a href="#android">Android の方</a>
+    </nav>
+
+    <h2 id="iphone">iPhone で声を追加する</h2>
+    <div class="card">
+      <ol class="steps">
+        <li><span class="path">設定</span> アプリを開く</li>
+        <li><span class="path">アクセシビリティ</span> をタップ</li>
+        <li><span class="path">読み上げコンテンツ</span> をタップ</li>
+        <li><span class="path">声</span> → <span class="path">日本語</span> をタップ</li>
+        <li>
+          好きな声を選んで、ダウンロードのマーク（雲と矢印）をタップ
+          <ul class="voice-names">
+            <li><span class="best">O-ren（プレミアム）</span>… いちばん自然な女性の声</li>
+            <li><span class="best">Kyoko（拡張）</span>… 聞き取りやすい女性の声</li>
+            <li><span class="best">Otoya（拡張）</span>… 男性の声</li>
+          </ul>
+          <p class="note">「プレミアム」「拡張」が付いた声が高音質です。数百MBあるので、Wi-Fi のときにダウンロードしてください。</p>
+        </li>
+        <li>ダウンロードが終わったら、バイクマップを<b>いったん閉じて開き直す</b></li>
+      </ol>
+      <p class="note">iOS のバージョンによって、項目の名前や場所が少し違うことがあります。</p>
+    </div>
+
+    <h2 id="android">Android で声を追加する</h2>
+    <div class="card">
+      <ol class="steps">
+        <li><span class="path">設定</span> アプリを開く</li>
+        <li>
+          <span class="path">システム</span> → <span class="path">言語と入力</span>（または <span class="path">言語</span>）をタップ
+        </li>
+        <li><span class="path">テキスト読み上げの出力</span>（または <span class="path">音声出力</span>）をタップ</li>
+        <li>「優先するエンジン」を <span class="path">Google 音声サービス</span> にする</li>
+        <li>エンジンの横の <span class="path">⚙（設定）</span> → <span class="path">音声データのインストール</span> → <span class="path">日本語</span> をタップ</li>
+        <li>好きな声を選んでダウンロードする（声はいくつかの種類から選べます）</li>
+        <li>ダウンロードが終わったら、バイクマップを<b>いったん閉じて開き直す</b></li>
+      </ol>
+      <p class="note">
+        機種（Galaxy・AQUOS・Xperia など）によって、項目の場所が違います。
+        見つからないときは、設定アプリの検索で「読み上げ」と入れて探してください。
+        「Google 音声サービス」が入っていなければ、Play ストアから入れられます。
+      </p>
+    </div>
+
+    <h2>アプリで声を選ぶ</h2>
+    <div class="card">
+      <ol class="steps">
+        <li>バイクマップでルートを検索する</li>
+        <li>下に出る <span class="path">声</span> ボタンをタップ</li>
+        <li>一覧から声をタップすると、その声で「300メートル先、初台を左方向です」と試しに読み上げます</li>
+        <li>気に入った声を選んだら、そのまま閉じる（次からもその声で案内します）</li>
+      </ol>
+      <p class="note">高音質な声には、一覧で緑の「高音質」マークが付きます。何も選ばなければ、高音質な声を自動で使います。</p>
+    </div>
+
+    <h2>うまくいかないとき</h2>
+    <div class="card">
+      <dl>
+        <dt>追加した声が一覧に出ない</dt>
+        <dd>アプリ（ホーム画面から開いた場合）やブラウザを完全に閉じて、開き直してください。それでも出なければ、スマホを再起動してください。</dd>
+
+        <dt>声が出ない・小さい</dt>
+        <dd>スマホの音量を上げてください。iPhone は、横のスイッチ（マナーモード）がオンだと声が出ないことがあります。</dd>
+
+        <dt>インカムから聞きたい</dt>
+        <dd>案内を始める前に、Bluetooth でインカムとスマホをつないでおいてください。スマホの音声がインカムから流れます。</dd>
+
+        <dt>画面を消すと案内が止まる</dt>
+        <dd>スマホのブラウザの決まりで、画面を消したり、ほかのアプリに切り替えたりすると案内が止まります。案内中は画面をつけたまま、ホルダーに付けて使ってください（案内中は画面が自動で消えないようにしてあります）。</dd>
+      </dl>
+    </div>
+
+    <div class="tip">
+      声のよさはスマホに入っている声で決まります。いちばんのおすすめは、iPhone なら「O-ren（プレミアム）」、Android なら Google 音声サービスの日本語の声です。
+    </div>
+
+    <p style="margin-top: 24px;"><a class="back" href="./">← 地図に戻る</a></p>
+  </main>
+</body>
+</html>
