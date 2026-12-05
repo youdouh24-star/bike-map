@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>バイクマップ</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- 上部：ルート検索パネル -->
+  <section id="routePanel" class="panel hidden" aria-label="ルート検索">
+    <!-- 入力モード -->
+    <div class="panel-edit">
+      <div class="field">
+        <span class="dot start"></span>
+        <input id="fromInput" type="search" enterkeyhint="search" placeholder="出発地（空欄なら現在地）" autocomplete="off">
+      </div>
+      <div class="field">
+        <span class="dot goal"></span>
+        <input id="toInput" type="search" enterkeyhint="search" placeholder="目的地（地図の長押しでもOK）" autocomplete="off">
+      </div>
+      <ul id="suggestions" class="suggestions hidden"></ul>
+      <div class="options">
+        <label class="chip"><input type="checkbox" id="avoidMotorway"><span>高速を避ける</span></label>
+        <label class="chip"><input type="checkbox" id="avoidToll"><span>有料道路を避ける</span></label>
+      </div>
+      <div class="row">
+        <button id="searchRouteBtn" class="btn primary">ルート検索</button>
+        <button id="clearRouteBtn" class="btn">クリア</button>
+      </div>
+    </div>
+    <!-- 検索後：地図を広く見せるための小さなまとめ表示 -->
+    <div class="route-summary">
+      <div id="routeInfo" class="route-info"></div>
+      <div class="summary-actions">
+        <button id="editRouteBtn" class="btn small">変更</button>
+        <button id="closeRouteBtn" class="btn small" aria-label="ルートを消す">✕</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 通知 -->
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <!-- 右側：地図操作 -->
+  <div class="side-buttons">
+    <button id="themeBtn" class="round-btn" title="昼／夜の表示" aria-label="昼／夜の表示">
+      <svg class="icon-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      <svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke-width="2.2" fill="none"/></svg>
+    </button>
+    <button id="locateBtn" class="round-btn" title="現在地" aria-label="現在地">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke-width="2.2"/><circle cx="12" cy="12" r="8" fill="none" stroke-width="2"/></svg>
+    </button>
+  </div>
+
+  <!-- 下部：大きなボタン -->
+  <nav id="bottomBar" class="bottom-bar">
+    <button id="routeTabBtn" class="big-btn">
+      <svg viewBox="0 0 24 24"><path d="M6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/><path d="M6 16V11a3 3 0 0 1 3-3h6M18 8v5a3 3 0 0 1-3 3H9" fill="none" stroke-width="2"/></svg>
+      <span>ルート</span>
+    </button>
+    <button id="fuelBtn" class="big-btn">
+      <svg viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16H5zM7 6h6v4H7z"/><path d="M15 9h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V8l-3-3" fill="none" stroke-width="2"/></svg>
+      <span>給油所</span>
+    </button>
+    <button id="followBtn" class="big-btn">
+      <svg viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4z"/></svg>
+      <span>追従</span>
+    </button>
+  </nav>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
