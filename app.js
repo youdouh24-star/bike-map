@@ -5,7 +5,7 @@
  *  - 地図: Leaflet + OpenStreetMap
  *  - 場所検索: Nominatim
  *  - ルート検索: Valhalla（バイク用設定。高速・有料道路の回避に対応）
- *  - 給油所: Overpass API（OpenStreetMap の amenity=fuel）
+ *  - 給油所: アプリに同梱したデータ（OpenStreetMap の amenity=fuel を tools/update_fuel.py で取り出したもの）
  * ========================================================= */
 
 const CONFIG = {
@@ -13,13 +13,6 @@ const CONFIG = {
   defaultZoom: 13,
   valhallaUrl: 'https://valhalla1.openstreetmap.de',
   nominatimUrl: 'https://nominatim.openstreetmap.org',
-  overpassUrls: [
-    'https://overpass-api.de/api/interpreter',
-    'https://overpass.private.coffee/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
-    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-  ],
-  overpassTimeoutMs: 12000,
   fuelMinZoom: 12, // ルートがないとき、これより広い範囲では給油所を探さない（重くなるため）
   fuelRouteDistanceM: 300, // ルートからこの距離以内の給油所だけ出す
   fuelMaxNoRoute: 20, // ルートがないときに出す最大件数
@@ -153,18 +146,110 @@ function latLngLabel(latlng) {
   return `${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`;
 }
 
-/* ---------------- 現在地 ---------------- */
+/* ---------------- 現在地（バイクのマーク） ----------------
+ * 真上から見たバイクと、ヘッドライトの光で「向いている方向」を示す。
+ * 向きは、走っているときは GPS の進行方向、止まっているときはスマホのコンパスを使う。 */
+
+const BIKE_SVG = `
+<svg class="bike-svg" viewBox="0 0 96 96" aria-hidden="true">
+  <defs>
+    <linearGradient id="beamGrad" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#ffd60a" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffd60a" stop-opacity="0.25"/>
+    </linearGradient>
+  </defs>
+  <!-- ヘッドライトの光と、その先の矢印（向きが分かるときだけ出す） -->
+  <g class="bike-beam">
+    <path d="M37 38 L20 6 Q48 -2 76 6 L59 38 Z" fill="url(#beamGrad)" stroke="#b58900" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M48 -10 L60 8 L48 3 L36 8 Z" fill="#ff7a1a" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+  <!-- 土台の円（どんな地図の上でも目立つように白フチ） -->
+  <circle cx="48" cy="54" r="22" fill="#ff7a1a" stroke="#fff" stroke-width="4"/>
+  <!-- 真上から見たバイク（上が前） -->
+  <rect x="45" y="30" width="6" height="13" rx="3" fill="#111"/>
+  <rect x="45" y="64" width="6" height="14" rx="3" fill="#111"/>
+  <rect x="34" y="41" width="28" height="4.5" rx="2.2" fill="#111"/>
+  <circle cx="34" cy="43.2" r="3" fill="#fff"/>
+  <circle cx="62" cy="43.2" r="3" fill="#fff"/>
+  <ellipse cx="48" cy="51" rx="7.5" ry="8" fill="#111"/>
+  <rect x="43.5" y="56" width="9" height="11" rx="4" fill="#2a2a2a"/>
+  <!-- ライダーのヘルメット -->
+  <circle cx="48" cy="56" r="6.5" fill="#fff" stroke="#111" stroke-width="2"/>
+  <path d="M43.2 53.5 Q48 50.5 52.8 53.5" stroke="#ff7a1a" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+</svg>`;
+
+const bikeIcon = L.divIcon({
+  className: 'bike-marker',
+  html: `<div class="bike-rot">${BIKE_SVG}</div>`,
+  iconSize: [96, 96],
+  iconAnchor: [48, 54], // 土台の円の中心が現在地
+});
+
+const heading = {
+  value: null, // 北を0度とした時計回りの角度
+  shown: 0, // 画面上の回転角（359°→1°で逆回りしないよう、連続した値で持つ）
+  gpsAt: 0, // 最後に GPS の進行方向を使った時刻
+};
+
+function setHeading(deg, source) {
+  if (deg == null || Number.isNaN(deg)) return;
+  // 走行中は GPS の進行方向を優先し、その間はコンパスの値を無視する
+  if (source === 'compass' && Date.now() - heading.gpsAt < 3000) return;
+  if (source === 'gps') heading.gpsAt = Date.now();
+  heading.value = ((deg % 360) + 360) % 360;
+  const diff = ((heading.value - heading.shown) % 360 + 540) % 360 - 180;
+  heading.shown += diff;
+  updateBikeMarker();
+}
+
+function updateBikeMarker() {
+  const el = meMarker?.getElement();
+  if (!el) return;
+  el.classList.toggle('has-heading', heading.value != null);
+  el.classList.toggle('following', state.following);
+  el.querySelector('.bike-rot').style.transform = `rotate(${heading.shown}deg)`;
+}
+
+// コンパス（止まっているときの向き）
+let compassStarted = false;
+function onOrientation(e) {
+  let deg = null;
+  if (typeof e.webkitCompassHeading === 'number') {
+    deg = e.webkitCompassHeading; // iPhone
+  } else if (e.absolute && typeof e.alpha === 'number') {
+    deg = 360 - e.alpha; // Android
+  }
+  if (deg == null) return;
+  const screenAngle = screen.orientation?.angle ?? window.orientation ?? 0;
+  setHeading(deg + screenAngle, 'compass');
+}
+
+async function startCompass() {
+  if (compassStarted) return;
+  try {
+    // iPhone はボタンを押したときに許可を求める必要がある
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      if (await DeviceOrientationEvent.requestPermission() !== 'granted') return;
+    }
+  } catch { return; }
+  compassStarted = true;
+  if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', onOrientation);
+  else window.addEventListener('deviceorientation', onOrientation);
+}
 
 function updateMyPosition(pos) {
   const latlng = L.latLng(pos.coords.latitude, pos.coords.longitude);
   const firstFix = !state.myLatLng;
   state.myLatLng = latlng;
 
+  // 時速 5km くらい以上で動いているときだけ GPS の進行方向を信じる
+  if (pos.coords.speed != null && pos.coords.speed > 1.5 && pos.coords.heading != null) {
+    setHeading(pos.coords.heading, 'gps');
+  }
+
   if (!meMarker) {
-    meMarker = L.marker(latlng, {
-      icon: L.divIcon({ className: '', html: '<div class="me-marker"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }),
-      zIndexOffset: 1000,
-    }).addTo(map);
+    meMarker = L.marker(latlng, { icon: bikeIcon, zIndexOffset: 1000, interactive: false }).addTo(map);
+    updateBikeMarker();
     accuracyCircle = L.circle(latlng, {
       radius: pos.coords.accuracy,
       color: '#2f8cff', weight: 1, fillOpacity: 0.08,
@@ -218,10 +303,12 @@ function setFollowing(on) {
   state.following = on;
   keepScreenOn(on);
   $('followBtn').classList.toggle('active', on);
+  updateBikeMarker();
   if (on && state.myLatLng) map.setView(state.myLatLng, Math.max(map.getZoom(), 16));
 }
 
 $('followBtn').addEventListener('click', () => {
+  startCompass(); // ボタンを押したこのタイミングでないと、iPhone ではコンパスの許可を求められない
   setFollowing(!state.following);
   toast(state.following ? '現在地に追従します' : '追従をオフにしました');
 });
@@ -533,7 +620,10 @@ $('routeTabBtn').addEventListener('click', () => {
   openRoutePanel($('routePanel').classList.contains('hidden'));
 });
 
-/* ---------------- 給油所（Overpass API） ---------------- */
+/* ---------------- 給油所（アプリに同梱したデータ） ----------------
+ * data/fuel/ に、OpenStreetMap から取り出した全国の給油所を
+ * 緯度・経度 1 度ごとのファイルに分けて入れてある（tools/update_fuel.py で更新）。
+ * 必要な地域のファイルだけを読むので、通信量が少なく、外部サーバーの混雑にも左右されない。 */
 
 const fuelIcon = L.divIcon({
   className: '',
@@ -543,37 +633,55 @@ const fuelIcon = L.divIcon({
   popupAnchor: [0, -14],
 });
 
-let fuelAbort = null;
-let lastFuelBounds = null;
+const FUEL_DIR = 'data/fuel/';
+let fuelIndex = null; // index.json の中身（{ updated, count, tiles }）
+const fuelTiles = new Map(); // "35_139" → Promise<[{ lat, lon, name, brand, is24, self }]>
+let fuelStations = []; // 今の表示範囲の候補
+let fuelLoadId = 0;
 
-// 公開 Overpass サーバーは混雑しやすいので、順番に試して最初に成功したものを使う
-async function fetchOverpass(query, signal) {
-  for (const url of CONFIG.overpassUrls) {
-    const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), CONFIG.overpassTimeoutMs);
-    const onAbort = () => timeout.abort();
-    signal.addEventListener('abort', onAbort);
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        body: new URLSearchParams({ data: query }),
-        signal: timeout.signal,
-      });
-      if (!res.ok) continue;
-      const data = await res.json(); // 混雑時は JSON ではなくエラーページが返る
-      if (Array.isArray(data.elements)) return data;
-    } catch (e) {
-      if (signal.aborted) throw e; // 利用者の操作で取り消された
-      // それ以外（時間切れ・壊れた応答）は次のサーバーへ
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', onAbort);
-    }
+async function getFuelIndex() {
+  if (!fuelIndex) {
+    const res = await fetch(`${FUEL_DIR}index.json`);
+    if (!res.ok) throw new Error('給油所データを読み込めませんでした');
+    fuelIndex = await res.json();
+    fuelIndex.tileSet = new Set(fuelIndex.tiles);
   }
-  throw new Error('給油所サーバーが混み合っています。少し待ってからもう一度押してください');
+  return fuelIndex;
 }
 
-let fuelStations = []; // 最後に取得した給油所 [{ lat, lon, tags }]
+function loadFuelTile(key) {
+  if (!fuelTiles.has(key)) {
+    const p = fetch(`${FUEL_DIR}${key}.json`)
+      .then((res) => {
+        if (!res.ok) throw new Error('給油所データを読み込めませんでした');
+        return res.json();
+      })
+      .then((rows) => rows.map(([lat, lon, name, brand, is24, self]) => ({ lat, lon, name, brand, is24, self })))
+      .catch((e) => { fuelTiles.delete(key); throw e; }); // 失敗したら次回また読む
+    fuelTiles.set(key, p);
+  }
+  return fuelTiles.get(key);
+}
+
+const tileKey = (lat, lon) => `${Math.floor(lat)}_${Math.floor(lon)}`;
+
+// 必要なファイル：ルートがあればルートが通る地域（少し外側も）、なければ今見ている範囲
+function neededFuelTiles() {
+  const keys = new Set();
+  if (state.lastRoute) {
+    const m = 0.01; // 約1km。地域の境目の近くを通るときは隣の地域も読む
+    state.lastRoute.latlngs.forEach(([lat, lon]) => {
+      keys.add(tileKey(lat - m, lon - m)); keys.add(tileKey(lat - m, lon + m));
+      keys.add(tileKey(lat + m, lon - m)); keys.add(tileKey(lat + m, lon + m));
+    });
+  } else {
+    const b = map.getBounds();
+    for (let lat = Math.floor(b.getSouth()); lat <= Math.floor(b.getNorth()); lat++) {
+      for (let lon = Math.floor(b.getWest()); lon <= Math.floor(b.getEast()); lon++) keys.add(`${lat}_${lon}`);
+    }
+  }
+  return [...keys];
+}
 
 // 緯度経度を、近い範囲で使える平面のメートル座標に直す
 function toMeters(lat, lon, lat0) {
@@ -603,6 +711,7 @@ function pickFuelStations() {
   const route = state.lastRoute;
   if (route) {
     const lat0 = route.latlngs[0][0];
+    const bounds = L.latLngBounds(route.latlngs).pad(0.02);
     // 計算を軽くするため、ルートの点を 50m 間隔ぐらいに間引く
     const routeXY = [];
     route.latlngs.forEach(([lat, lng]) => {
@@ -610,7 +719,8 @@ function pickFuelStations() {
       const last = routeXY[routeXY.length - 1];
       if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 50) routeXY.push(p);
     });
-    return fuelStations.filter((f) => distanceToRoute(f.lat, f.lon, routeXY, lat0) <= CONFIG.fuelRouteDistanceM);
+    return fuelStations.filter((f) => bounds.contains([f.lat, f.lon])
+      && distanceToRoute(f.lat, f.lon, routeXY, lat0) <= CONFIG.fuelRouteDistanceM);
   }
   const center = map.getCenter();
   const view = map.getBounds();
@@ -625,12 +735,12 @@ function renderFuelStations({ announce = false } = {}) {
   fuelLayer.clearLayers();
   if (!state.fuelVisible) return;
   const picked = pickFuelStations();
-  picked.forEach(({ lat, lon, tags: t = {} }) => {
-    const name = t.name || t.brand || '給油所';
+  picked.forEach(({ lat, lon, name: rawName, brand, is24, self }) => {
+    const name = rawName || brand || '給油所';
     const details = [
-      t.brand && t.brand !== name ? t.brand : '',
-      t.opening_hours === '24/7' ? '24時間営業' : (t.opening_hours ? `営業時間: ${t.opening_hours}` : ''),
-      t.self_service === 'yes' ? 'セルフ' : (t.self_service === 'no' ? 'フルサービス' : ''),
+      brand && brand !== name ? brand : '',
+      is24 ? '24時間営業' : '',
+      self === 1 ? 'セルフ' : (self === 0 ? 'フルサービス' : ''),
     ].filter(Boolean);
     const popup = document.createElement('div');
     popup.innerHTML = `<b>${escapeHtml(name)}</b>${details.map((d) => `<br>${escapeHtml(d)}`).join('')}
@@ -649,47 +759,28 @@ function renderFuelStations({ announce = false } = {}) {
   }
 }
 
-// 給油所を探す範囲：ルートがあればルート全体、なければ今見ている範囲
-function fuelSearchBounds() {
-  if (state.lastRoute) return L.latLngBounds(state.lastRoute.latlngs).pad(0.05);
-  return map.getBounds().pad(0.3);
-}
-
 async function loadFuelStations({ announce = false } = {}) {
   if (!state.fuelVisible) return;
   if (!state.lastRoute && map.getZoom() < CONFIG.fuelMinZoom) {
     fuelLayer.clearLayers();
-    lastFuelBounds = null;
     if (announce) toast('もう少し拡大すると給油所を表示します');
     return;
   }
-  const want = fuelSearchBounds();
-  // すでに読み込んだ範囲の中なら、取り直さずに表示だけ更新する
-  if (lastFuelBounds && lastFuelBounds.contains(want)) {
-    renderFuelStations({ announce });
-    return;
-  }
-
-  const bbox = [want.getSouth(), want.getWest(), want.getNorth(), want.getEast()].join(',');
-  const query = `[out:json][timeout:25];nwr["amenity"="fuel"](${bbox});out center 3000;`;
-
-  if (fuelAbort) fuelAbort.abort();
-  fuelAbort = new AbortController();
-  const myAbort = fuelAbort;
+  const myId = ++fuelLoadId;
   const btn = $('fuelBtn');
-  btn.querySelector('span').textContent = '読込中…';
-
   try {
-    const data = await fetchOverpass(query, myAbort.signal);
-    fuelStations = data.elements
-      .map((el) => ({ lat: el.lat ?? el.center?.lat, lon: el.lon ?? el.center?.lon, tags: el.tags }))
-      .filter((f) => f.lat != null && f.lon != null);
-    lastFuelBounds = want;
-    renderFuelStations({ announce: true });
+    const index = await getFuelIndex();
+    const keys = neededFuelTiles().filter((k) => index.tileSet.has(k)); // 海の上などデータのない地域は読まない
+    const pending = keys.some((k) => !fuelTiles.has(k));
+    if (pending) btn.querySelector('span').textContent = '読込中…';
+    const tiles = await Promise.all(keys.map(loadFuelTile));
+    if (myId !== fuelLoadId) return; // もっと新しい読み込みが始まっている
+    fuelStations = tiles.flat();
+    renderFuelStations({ announce });
   } catch (e) {
-    if (e.name !== 'AbortError') toast(e.message, 4000);
+    if (myId === fuelLoadId) toast(e.message, 4000);
   } finally {
-    if (fuelAbort === myAbort) btn.querySelector('span').textContent = '給油所';
+    if (myId === fuelLoadId) btn.querySelector('span').textContent = '給油所';
   }
 }
 
@@ -699,7 +790,7 @@ $('fuelBtn').addEventListener('click', () => {
   if (state.fuelVisible) {
     loadFuelStations({ announce: true });
   } else {
-    if (fuelAbort) fuelAbort.abort();
+    fuelLoadId++; // 読み込み中のものは捨てる
     fuelLayer.clearLayers();
   }
 });

@@ -1,12 +1,14 @@
 // アプリ本体だけをキャッシュし、電波が弱くても画面が開けるようにする。
 // 地図タイルや検索結果は常にネットワークから取る。
-const CACHE = 'bike-map-v2';
+// 給油所データ（data/fuel/）は一度読んだ地域だけ保存され、電波がなくても表示できる。
+const CACHE = 'bike-map-v3';
 const APP_FILES = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './manifest.json',
+  './data/fuel/index.json',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
