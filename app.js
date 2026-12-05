@@ -70,6 +70,12 @@ const NIGHT_ROAD_COLORS = [
   [/minor/, '#262626'],
 ];
 
+// 高速道路の色。ルート線（昼は青・夜は黄色）より目立たず、灰色の道路とははっきり区別できる緑
+const MOTORWAY_COLORS = {
+  day: { main: '#3aa57a', casing: '#1f6e50' },
+  night: { main: '#2b8a62', casing: '#000000' },
+};
+
 function simplifyStyle(gl, theme) {
   gl.getStyle().layers.forEach((layer) => {
     // 地名は日本語だけにして文字を減らす（英語との2段表示をやめる）
@@ -83,6 +89,11 @@ function simplifyStyle(gl, theme) {
     if (theme === 'night' && layer.type === 'line' && /^highway_/.test(layer.id)) {
       const hit = NIGHT_ROAD_COLORS.find(([re]) => re.test(layer.id));
       if (hit) gl.setPaintProperty(layer.id, 'line-color', hit[1]);
+    }
+    // 高速道路は緑系で色分けする（日本の道路地図でなじみのある色）
+    if (layer.type === 'line' && /motorway/.test(layer.id)) {
+      const c = MOTORWAY_COLORS[theme];
+      gl.setPaintProperty(layer.id, 'line-color', /casing/.test(layer.id) ? c.casing : c.main);
     }
   });
 }
